@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Health Timeline · 家庭健康档案</title>
+<link rel="stylesheet" href="css/style.css" />
+</head>
+<body data-active-screen="dashboard">
+<div class="mobile-topbar">
+  <div class="mobile-brand">
+    <div class="brand-mark"><img src="assets/brand-logo.svg" alt="Health Timeline logo"></div>
+    <div>Health Timeline<small id="mobileScreenTitle">首页</small></div>
+  </div>
+  <button class="mobile-menu-btn" id="mobileMenuBtn" type="button">菜单</button>
+</div>
+<div class="nav-scrim" id="navScrim"></div>
+<div class="app-shell">
+  <aside>
+    <div class="brand">
+      <div class="brand-mark"><img src="assets/brand-logo.svg" alt="Health Timeline logo"></div>
+      <div>Health Timeline<small>家庭体检健康时间轴</small></div>
+    </div>
+    <div class="nav">
+      <button class="active" data-screen="dashboard">首页</button>
+      <button data-screen="upload">上传</button>
+      <button data-screen="archive">健康档案</button>
+      <button data-screen="trends">指标趋势</button>
+      <button data-screen="assistant">AI 问答</button>
+    </div>
+    <div class="member-panel">
+      <div class="member-head">
+        <span>家庭成员</span>
+        <button id="toggleMemberForm" type="button">添加</button>
+      </div>
+      <div class="member-tabs" id="memberTabs"></div>
+      <div class="member-form" id="memberForm">
+        <input id="memberNameInput" placeholder="成员姓名" />
+        <button class="btn primary" id="confirmMemberAdd" type="button">保存</button>
+      </div>
+    </div>
+    <div class="privacy-note">数据会按当前数据库配置保存。AI 回答仅基于已保存的结构化指标，不替代医生诊断。</div>
+  </aside>
+
+  <main>
+    <div class="topbar home-only">
+      <div>
+        <span class="eyebrow">家庭健康档案库</span>
+        <h1>每年的体检报告，不再只是相册里一张看不懂的图</h1>
+        <p class="lead">上传报告，确认识别字段，保存为个人档案。系统会自动生成异常项总结、历史趋势、复诊可带走的 CSV 和 PDF 摘要。</p>
+      </div>
+      <div class="hero-art" aria-hidden="true"></div>
+    </div>
+
+    <section class="grid stats home-only">
+      <div class="card"><div class="stat-label">报告数量</div><div class="stat-value" id="statReports">0</div><div class="stat-foot">已保存体检记录</div></div>
+      <div class="card"><div class="stat-label">指标数量</div><div class="stat-value" id="statIndicators">0</div><div class="stat-foot">结构化健康指标</div></div>
+      <div class="card"><div class="stat-label">异常指标</div><div class="stat-value" id="statAbnormal">0</div><div class="stat-foot">偏高或偏低</div></div>
+      <div class="card"><div class="stat-label">最近报告</div><div class="stat-value" id="statLatest">-</div><div class="stat-foot">按报告日期排序</div></div>
+    </section>
+
+    <section class="screen active" id="dashboard">
+      <div class="grid summary-grid">
+        <div class="card">
+          <h2 class="section-title">快速上传</h2>
+          <p class="lead">上传报告单、化验单、病历、处方或影像资料，先自动归类保存，再对体检/检验类做指标分析。</p>
+          <div class="btns" style="margin-top:14px">
+            <button class="btn primary" data-jump-screen="upload">上传健康资料</button>
+          </div>
+        </div>
+        <div class="card">
+          <h2 class="section-title">当前概览</h2>
+          <p class="lead">上方卡片展示已保存报告、结构化指标、异常指标和最近报告日期。进入上传页可继续添加新的体检资料。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="screen" id="upload">
+      <div class="grid workspace">
+        <div class="card">
+          <h2 class="section-title">1. 上传健康资料</h2>
+          <div class="upload-tabs">
+            <button class="active" data-upload-mode="archive">智能归档</button>
+            <button data-upload-mode="ct">CT 影像</button>
+          </div>
+          <div class="drop" id="dropZone">
+            <strong>拖入报告单、病历或检查单</strong>
+            <p>支持 jpg / png / pdf。识别文字后会先判断资料类型，体检和化验类再进入指标分析。</p>
+            <div class="btns" style="justify-content:center">
+              <button class="btn primary" id="pickFile">选择文件</button>
+              <button class="btn" id="ocrBtn" disabled>识别图片</button>
+              <button class="btn" id="loadSample">载入示例报告</button>
+            </div>
+            <input type="file" id="fileInput" accept="image/*,application/pdf" hidden />
+          </div>
+          <div class="empty" id="ocrStatus" style="display:none;margin-top:12px;text-align:left;padding:12px"></div>
+          <div class="preview" id="preview"></div>
+          <div style="height:14px"></div>
+          <label>粘贴识别文字或手动录入资料内容
+            <textarea id="rawText" placeholder="可粘贴体检报告、化验单、门诊病历、影像检查描述、处方等文字内容"></textarea>
+          </label>
+          <div class="classify-box">
+            <h3>自动归类</h3>
+            <p id="classifyHint">粘贴文字后会自动判断资料类别。体检报告和化验单会继续解析指标，其他资料直接保存到档案库。</p>
+            <div class="form-grid two">
+              <label>资料类型<select id="docCategory"></select></label>
+            </div>
+            <button class="btn primary" id="saveDocument" type="button">保存到档案库</button>
+          </div>
+          <div class="btns" style="margin-top:12px">
+            <button class="btn primary" id="parseBtn">解析为指标</button>
+            <button class="btn" id="addBlankBtn">手动加一项</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2 class="section-title">2. 确认字段并保存</h2>
+          <div class="form-grid">
+            <label>报告日期<input type="date" id="reportDate" /></label>
+            <label>检查机构<input id="institution" placeholder="例如：上海某体检中心" /></label>
+            <label>报告类型<input id="reportType" placeholder="年度体检 / 血脂四项" /></label>
+          </div>
+          <div style="overflow:auto">
+            <table>
+              <thead><tr><th>指标</th><th>数值</th><th>单位</th><th>参考范围</th><th>状态</th><th></th></tr></thead>
+              <tbody id="draftRows"></tbody>
+            </table>
+          </div>
+          <div class="btns" style="margin-top:14px">
+            <button class="btn primary" id="saveReport">保存到当前成员档案</button>
+            <button class="btn" id="clearDraft">清空草稿</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid summary-grid" style="margin-top:16px">
+        <div class="card">
+          <h2 class="section-title">3. 本次体检总结</h2>
+          <ul class="summary-list" id="summaryList"></ul>
+        </div>
+        <div class="card">
+          <h2 class="section-title">4. 复诊可问医生</h2>
+          <ul class="summary-list" id="doctorQuestions"></ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="screen" id="archive">
+      <div class="card">
+        <h2 class="section-title">家庭健康档案</h2>
+        <div class="filters">
+          <label>日期<select id="dateFilter"></select></label>
+          <label>资料类型<select id="typeFilter"></select></label>
+          <label>检查机构<select id="instFilter"></select></label>
+          <label>异常状态<select id="statusFilter"><option value="">全部</option><option value="abnormal">只看异常</option><option value="ok">只看正常</option></select></label>
+        </div>
+        <div class="archive-list" id="archiveList"></div>
+      </div>
+    </section>
+
+    <section class="screen" id="trends">
+      <div class="grid trend-layout">
+        <div class="card timeline-card">
+          <h2 class="section-title">健康指标时间轴</h2>
+          <div class="timeline-strip" id="indicatorList"></div>
+          <div class="timeline-detail" id="trendDetail">
+            <h2 class="section-title" id="trendTitle">节点详情</h2>
+            <svg class="chart" id="trendChart" viewBox="0 0 720 280"></svg>
+            <div id="trendMeta" class="summary-list" style="margin-top:14px"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="screen" id="assistant">
+      <div class="qa">
+        <div class="card">
+          <h2 class="section-title">可以这样问</h2>
+          <div class="suggestions">
+            <button data-q="最近一次体检有哪些异常？">最近一次体检有哪些异常？</button>
+            <button data-q="我的总胆固醇趋势怎么样？">我的总胆固醇趋势怎么样？</button>
+            <button data-q="下次复查应该关注哪些指标？">下次复查应该关注哪些指标？</button>
+            <button data-q="帮我生成给医生看的摘要">帮我生成给医生看的摘要</button>
+          </div>
+        </div>
+        <div class="card chat">
+          <div class="msgs" id="msgs">
+            <div class="msg ai">我只会基于你已保存的结构化体检指标做汇总和通俗解释。不会诊断、不会开药，也不会读取原始图片。</div>
+          </div>
+          <div class="chat-input">
+            <input id="qaInput" placeholder="输入问题，例如：尿酸最近高不高？" />
+            <button class="btn primary" id="qaSend">发送</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="screen" id="settings">
+      <div class="grid summary-grid">
+        <div class="card">
+          <h2 class="section-title">导出</h2>
+          <p class="lead">CSV 包含结构化指标；PDF 摘要使用浏览器打印，可以保存为 PDF。</p>
+          <div class="btns" style="margin-top:14px">
+            <button class="btn primary" id="exportCsv">导出 indicators.csv</button>
+            <button class="btn" id="exportPrescriptionCsv">导出处方记录</button>
+            <button class="btn" id="printPdf">导出 summary.pdf</button>
+          </div>
+        </div>
+        <div class="card">
+          <h2 class="section-title">隐私与删除</h2>
+          <p class="lead">删除会清空本浏览器保存的报告、指标和源文件预览信息。</p>
+          <div class="btns" style="margin-top:14px">
+            <button class="btn danger" id="deleteAll">删除全部本地数据</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="print-only" id="printSummary"></section>
+  </main>
+</div>
+<div class="toast" id="toast"></div>
+<div class="detail-modal" id="detailModal" aria-hidden="true">
+  <div class="detail-panel">
+    <div class="detail-head">
+      <div>
+        <h2 id="detailTitle">档案详情</h2>
+        <p id="detailSubtitle"></p>
+      </div>
+      <button class="btn" id="closeDetail" type="button">关闭</button>
+    </div>
+    <div id="detailBody"></div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="lib/supabase.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
