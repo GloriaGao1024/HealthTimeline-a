@@ -1,6 +1,7 @@
 console.log("app.js loaded");
 
 const STORAGE_KEY = "health_timeline_mvp_v1";
+const AUTH_STORAGE_KEY = "health_timeline_current_user_v1";
 const ALIASES = {
   "总胆固醇": "TC", "TC": "TC", "胆固醇": "TC",
   "低密度脂蛋白": "LDL-C", "低密度脂蛋白胆固醇": "LDL-C", "LDL-C": "LDL-C", "LDL": "LDL-C",
@@ -74,6 +75,7 @@ mmol/L
 1.20-4.00`;
 const DOCUMENT_CATEGORIES = ["体检报告", "检验化验", "影像检查", "门诊病历", "处方", "其他资料"];
 
+let currentUser = loadCurrentUser();
 let state = loadState();
 let draft = [];
 let sourceFile = null;
@@ -87,16 +89,63 @@ let backendReports = [];
 let documentsLoaded = false;
 const REPORTS_BUCKET = "reports";
 const DOCUMENTS_TABLE = "documents";
+const USERS_TABLE = "users";
+
+function loadCurrentUser() {
+  try {
+    const user = JSON.parse(localStorage.getItem(AUTH_STORAGE_KEY) || "null");
+    return user && user.id && user.email ? user : null;
+  } catch {
+    return null;
+  }
+}
+
+function persistCurrentUser(user) {
+  currentUser = user;
+  localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(user));
+}
+
+function normalizeEmail(email) {
+  return String(email || "").trim().toLowerCase();
+}
+
+async function emailToUserId(email) {
+  const bytes = new TextEncoder().encode(`healthtimeline:${email}`);
+  const hash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)));
+  hash[6] = (hash[6] & 0x0f) | 0x50;
+  hash[8] = (hash[8] & 0x3f) | 0x80;
+  const hex = hash.slice(0, 16).map(byte => byte.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
+
+function isOptionalUsersTableError(error) {
+  const code = String(error?.code || "");
+  const message = String(error?.message || "");
+  return ["42P01", "42703", "PGRST205"].includes(code) || /public\.users|schema cache|USERS_TABLE|users/i.test(message);
+}
+
+function userStorageKey() {
+  return currentUser?.id ? `${STORAGE_KEY}_${currentUser.id}` : `${STORAGE_KEY}_anonymous`;
+}
+
+function currentUserId() {
+  if (!currentUser?.id) throw new Error("请先登录");
+  return currentUser.id;
+}
+
+function storageUserPath() {
+  return String(currentUserId()).replace(/[^a-zA-Z0-9_-]/g, "_");
+}
 
 function loadState() {
   try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+    const saved = JSON.parse(localStorage.getItem(userStorageKey()) || "{}");
     return { reports: saved.reports || [], indicators: saved.indicators || [], documents: saved.documents || [] };
   } catch {
     return { reports: [], indicators: [], documents: [] };
   }
 }
-function persist() { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
+function persist() { localStorage.setItem(userStorageKey(), JSON.stringify(state)); }
 function id(prefix) { return prefix + "_" + Math.random().toString(36).slice(2, 9) + Date.now().toString(36); }
 function showToast(text) {
   const t = document.getElementById("toast");
@@ -111,6 +160,94 @@ function setSelectOptions(select, emptyLabel, values) {
   select.innerHTML = (emptyLabel ? `<option value="">${escapeHtml(emptyLabel)}</option>` : "") +
     values.map(value => `<option value="${escapeHtml(value)}">${escapeHtml(value)}</option>`).join("");
   if (values.includes(current)) select.value = current;
+}
+
+async function loginWithEmail(email) {
+  const normalizedEmail = normalizeEmail(email);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+    throw new Error("请输入有效邮箱");
+  }
+  const userId = await emailToUserId(normalizedEmail);
+
+  const supabase = await window.getSupabaseClient();
+  const { data: existing, error: findError } = await supabase
+    .from(USERS_TABLE)
+    .select("*")
+    .eq("email", normalizedEmail)
+    .maybeSingle();
+
+  if (findError && !isOptionalUsersTableError(findError)) throw findError;
+
+  if (existing) {
+    return {
+      id: existing.id || userId,
+      email: existing.email || normalizedEmail
+    };
+  }
+
+  if (findError && isOptionalUsersTableError(findError)) {
+    return { id: userId, email: normalizedEmail };
+  }
+
+  const { data: created, error: createError } = await supabase
+    .from(USERS_TABLE)
+    .insert({ id: userId, email: normalizedEmail })
+    .select("*")
+    .single();
+
+  if (createError && !isOptionalUsersTableError(createError)) throw createError;
+
+  if (createError && isOptionalUsersTableError(createError)) {
+    return { id: userId, email: normalizedEmail };
+  }
+
+  return {
+    id: created.id || userId,
+    email: created.email || normalizedEmail
+  };
+}
+
+async function handleLogin(event) {
+  event.preventDefault();
+  const input = document.getElementById("loginEmail");
+  const button = document.getElementById("loginContinue");
+  const error = document.getElementById("loginError");
+  error.textContent = "";
+  button.disabled = true;
+  button.textContent = "Continuing...";
+
+  try {
+    const user = await loginWithEmail(input.value);
+    persistCurrentUser(user);
+    startAuthenticatedApp();
+    showToast("已登录");
+  } catch (err) {
+    console.error(err);
+    error.textContent = err.message || "登录失败，请稍后再试";
+  } finally {
+    button.disabled = false;
+    button.textContent = "Continue";
+  }
+}
+
+function startAuthenticatedApp() {
+  if (!currentUser) return;
+  document.body.classList.remove("auth-locked");
+  document.body.classList.add("auth-ready");
+  state = loadState();
+  draft = [];
+  sourceFile = null;
+  selectedFile = null;
+  selectedIndicator = null;
+  selectedTimelineReportId = "";
+  familyMembers = [];
+  activeFamilyMemberId = "";
+  documents = [];
+  backendReports = [];
+  documentsLoaded = false;
+  initFamilyMembers();
+  initDocuments();
+  renderAll();
 }
 
 document.getElementById("reportDate").value = today();
@@ -138,10 +275,12 @@ async function initFamilyMembers() {
   renderFamilyMembers("正在加载家庭成员...");
 
   try {
+    const userId = currentUserId();
     const supabase = await window.getSupabaseClient();
     const { data, error } = await supabase
       .from("family_members")
-      .select("*");
+      .select("*")
+      .eq("user_id", userId);
 
     if (error) throw error;
 
@@ -149,7 +288,7 @@ async function initFamilyMembers() {
     if (!familyMembers.length) {
       const { data: created, error: createError } = await supabase
         .from("family_members")
-        .insert({ name: "我" })
+        .insert({ name: "我", user_id: userId })
         .select("*")
         .single();
 
@@ -186,6 +325,7 @@ function renderFamilyMembers(message = "") {
       showToast(`已切换到 ${currentFamilyMemberName()} 的健康档案`);
     });
   });
+  renderHomeProfiles();
 }
 
 function currentFamilyMemberName() {
@@ -195,9 +335,11 @@ function currentFamilyMemberName() {
 async function ensureActiveFamilyMember(supabase) {
   if (activeFamilyMemberId) return activeFamilyMemberId;
 
+  const userId = currentUserId();
   const { data, error } = await supabase
     .from("family_members")
     .select("*")
+    .eq("user_id", userId)
     .limit(1);
 
   if (error) throw error;
@@ -206,7 +348,7 @@ async function ensureActiveFamilyMember(supabase) {
   if (!familyMembers.length) {
     const { data: created, error: createError } = await supabase
       .from("family_members")
-      .insert({ name: "我" })
+      .insert({ name: "我", user_id: userId })
       .select("*")
       .single();
 
@@ -231,7 +373,7 @@ async function addFamilyMember() {
     const supabase = await window.getSupabaseClient();
     const { data, error } = await supabase
       .from("family_members")
-      .insert({ name })
+      .insert({ name, user_id: currentUserId() })
       .select("*")
       .single();
 
@@ -248,9 +390,6 @@ async function addFamilyMember() {
     alert(error.message || "添加家庭成员失败");
   }
 }
-
-initFamilyMembers();
-initDocuments();
 
 function activateScreen(screen) {
   document.body.dataset.activeScreen = screen;
@@ -282,6 +421,12 @@ document.querySelectorAll(".nav button").forEach(btn => {
 });
 document.querySelectorAll("[data-jump-screen]").forEach(btn => {
   btn.addEventListener("click", () => activateScreen(btn.dataset.jumpScreen));
+});
+document.querySelectorAll("[data-home-question]").forEach(btn => {
+  btn.addEventListener("click", () => {
+    activateScreen("assistant");
+    ask(btn.dataset.homeQuestion);
+  });
 });
 
 function bindFilePickerEvents() {
@@ -359,6 +504,7 @@ function isSupportedReportFile(file) {
 
 async function uploadReportFile(file) {
   const supabase = await window.getSupabaseClient();
+  await ensureActiveFamilyMember(supabase);
   const fileName = createSafeStorageFileName(file.name);
   const { error } = await supabase.storage.from(REPORTS_BUCKET).upload(fileName, file);
 
@@ -375,10 +521,12 @@ async function uploadReportFile(file) {
 }
 
 async function saveReportRecord(supabase, publicUrl) {
+  const memberId = await ensureActiveFamilyMember(supabase);
   const { data, error } = await supabase
     .from("reports")
     .insert({
-      member_id: 1,
+      user_id: currentUserId(),
+      member_id: memberId,
       hospital: "本地体检机构",
       report_date: today(),
       report_type: "体检报告",
@@ -398,7 +546,7 @@ function createSafeStorageFileName(originalName) {
   const extensionMatch = String(originalName || "").match(/\.([a-zA-Z0-9]+)$/);
   const extension = extensionMatch ? extensionMatch[1].toLowerCase().replace(/[^a-z0-9]/g, "") : "bin";
   const random = Math.random().toString(36).slice(2, 8);
-  return `${Date.now()}-${random}.${extension}`;
+  return `${storageUserPath()}/${Date.now()}-${random}.${extension}`;
 }
 
 document.getElementById("ocrBtn").addEventListener("click", recognizeSelectedFile);
@@ -494,6 +642,7 @@ function saveCurrentDocument() {
   const title = `${date} ${category}`;
   const doc = {
     id: id("doc"),
+    userId: currentUserId(),
     title,
     category,
     member_id: activeFamilyMemberId || "local",
@@ -719,7 +868,8 @@ document.getElementById("saveReport").addEventListener("click", () => {
   if (!valid.length) { showToast("至少确认一项指标后再保存"); return; }
   const report = {
     id: id("report"),
-    userId: "local-user",
+    userId: currentUserId(),
+    member_id: activeFamilyMemberId || "",
     reportDate: document.getElementById("reportDate").value || today(),
     institution: document.getElementById("institution").value || "未填写机构",
     reportType: document.getElementById("reportType").value || "体检报告",
@@ -790,22 +940,106 @@ function compareSentence(items) {
 
 function renderStats() {
   const archiveCount = archiveRows().length || (documentsLoaded ? documents.length : state.reports.length);
-  document.getElementById("statReports").textContent = archiveCount;
-  document.getElementById("statIndicators").textContent = state.indicators.length;
-  document.getElementById("statAbnormal").textContent = state.indicators.filter(i => i.status === "high" || i.status === "low").length;
+  const statReports = document.getElementById("statReports");
+  const statIndicators = document.getElementById("statIndicators");
+  const statAbnormal = document.getElementById("statAbnormal");
+  const statLatest = document.getElementById("statLatest");
+  if (statReports) statReports.textContent = archiveCount;
+  if (statIndicators) statIndicators.textContent = state.indicators.length;
+  if (statAbnormal) statAbnormal.textContent = state.indicators.filter(i => i.status === "high" || i.status === "low").length;
   const latestDocument = archiveRows().sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")))[0];
   const latestReport = [...state.reports].sort((a, b) => b.reportDate.localeCompare(a.reportDate))[0];
-  document.getElementById("statLatest").textContent = latestDocument ? formatDate(latestDocument.date).slice(5) : latestReport ? latestReport.reportDate.slice(5) : "-";
+  if (statLatest) statLatest.textContent = latestDocument ? formatDate(latestDocument.date).slice(5) : latestReport ? latestReport.reportDate.slice(5) : "-";
+}
+
+function renderHomeProfiles() {
+  const container = document.getElementById("profileCards");
+  if (!container) return;
+
+  const defaults = [
+    { role: "本人", name: "张三", tone: "green" },
+    { role: "爸爸", name: "张先生", tone: "blue" },
+    { role: "妈妈", name: "李女士", tone: "red" }
+  ];
+  const profiles = familyMembers.length
+    ? familyMembers.slice(0, 3).map((member, index) => ({
+        role: index === 0 ? "本人" : index === 1 ? "爸爸" : "妈妈",
+        name: member.name || defaults[index]?.name || "家庭成员",
+        id: member.id,
+        tone: defaults[index]?.tone || "green"
+      }))
+    : defaults;
+
+  container.innerHTML = `${profiles.map(profile => `
+    <button class="profile-card ${String(profile.id || "") === String(activeFamilyMemberId) ? "active" : ""}" type="button" ${profile.id ? `data-home-member="${escapeHtml(profile.id)}"` : ""}>
+      <span class="profile-avatar ${escapeHtml(profile.tone)}" aria-hidden="true">●</span>
+      <span><strong>${escapeHtml(profile.role)}</strong><small>${escapeHtml(profile.name)}</small></span>
+    </button>
+  `).join("")}
+  <button class="profile-card add-profile-card" type="button" id="homeAddMember">
+    <span class="profile-avatar add" aria-hidden="true">＋</span>
+    <span><strong>待添加</strong><small>添加新成员</small></span>
+  </button>`;
+
+  container.querySelectorAll("[data-home-member]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      activeFamilyMemberId = btn.dataset.homeMember;
+      renderFamilyMembers();
+      showToast(`已切换到 ${currentFamilyMemberName()} 的健康档案`);
+    });
+  });
+  document.getElementById("homeAddMember")?.addEventListener("click", () => {
+    document.getElementById("memberForm")?.classList.add("show");
+    document.getElementById("memberNameInput")?.focus();
+    toggleMobileNav(true);
+  });
+}
+
+function renderHomeRecentReports() {
+  const list = document.getElementById("recentReportsPreview");
+  if (!list) return;
+
+  const fallbackReports = [
+    { title: "2024年度体检报告.pdf", date: "2024-07-03", category: "年度体检" },
+    { title: "2023年度体检报告.pdf", date: "2023-06-28", category: "年度体检" },
+    { title: "2023-03-15 复查报告.pdf", date: "2023-03-15", category: "复查报告" },
+    { title: "2022年度体检报告.pdf", date: "2022-06-20", category: "年度体检" },
+    { title: "2021年度体检报告.pdf", date: "2021-06-18", category: "年度体检" }
+  ];
+  const rows = archiveRows()
+    .sort((a, b) => String(b.createdAt || b.date || "").localeCompare(String(a.createdAt || a.date || "")))
+    .slice(0, 5);
+  const reports = rows.length ? rows.map(row => ({
+    title: row.title || "未命名报告",
+    date: row.date || formatDate(row.createdAt),
+    category: row.category || "健康资料",
+    uid: row.uid
+  })) : fallbackReports;
+
+  list.innerHTML = reports.map(report => `
+    <button class="recent-report-item" type="button" ${report.uid ? `data-home-document="${escapeHtml(report.uid)}"` : ""}>
+      <span class="report-file-icon" aria-hidden="true">▤</span>
+      <span class="report-main"><strong>${escapeHtml(report.title)}</strong><small>上传于 ${escapeHtml(report.date || "未填写日期")}</small></span>
+      <span class="report-type">${escapeHtml(report.category)}</span>
+      <span class="report-arrow" aria-hidden="true">›</span>
+    </button>
+  `).join("");
+
+  list.querySelectorAll("[data-home-document]").forEach(row => {
+    row.addEventListener("click", () => openDocumentDetail(row.dataset.homeDocument));
+  });
 }
 
 async function initDocuments() {
   renderArchive();
 
   try {
+    const userId = currentUserId();
     const supabase = await window.getSupabaseClient();
     const { data, error } = await supabase
       .from(DOCUMENTS_TABLE)
       .select("*")
+      .eq("user_id", userId)
       .order("created_at", { ascending: false });
 
     if (error) throw error;
@@ -814,6 +1048,7 @@ async function initDocuments() {
     const reportsResult = await supabase
       .from("reports")
       .select("*")
+      .eq("user_id", userId)
       .order("created_at", { ascending: false });
     if (reportsResult.error) {
       console.warn("Supabase reports 读取失败", reportsResult.error);
@@ -947,7 +1182,7 @@ function archiveRows() {
       date: report.reportDate || "",
       createdAt: report.createdAt || report.reportDate || "",
       institution: report.institution || "未填写机构",
-      memberName: currentFamilyMemberName(),
+      memberName: memberNameById(report.member_id) || currentFamilyMemberName(),
       sourceLabel: "指标分析",
       storageUrl: report.sourceFile?.name || "",
       textSummary: "",
@@ -1214,6 +1449,7 @@ function buildAiPayload(question) {
     }))
   }));
   return {
+    user_id: currentUserId(),
     question,
     reports: state.reports,
     indicators: state.indicators,
@@ -1292,8 +1528,17 @@ document.getElementById("deleteAll").addEventListener("click", () => {
 
 function renderAll() {
   renderStats();
+  renderHomeProfiles();
+  renderHomeRecentReports();
   renderDraft();
   renderArchive();
   renderTrends();
 }
-renderAll();
+
+document.getElementById("loginForm").addEventListener("submit", handleLogin);
+if (currentUser) {
+  startAuthenticatedApp();
+} else {
+  document.body.classList.add("auth-locked");
+  renderAll();
+}

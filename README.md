@@ -86,6 +86,29 @@ The publishable key is safe to expose in browser code, but Supabase Row Level Se
 
 The current app expects Supabase tables/storage used by the existing page logic, including family members, reports, indicators, and report file storage. Keep database schema and policies aligned with the browser code before deploying.
 
+### Supabase SQL Migration
+
+Before using multiple email identities, run the migration in Supabase SQL Editor:
+
+```text
+supabase/migrations/001_add_user_isolation.sql
+```
+
+This creates a lightweight `users` table if needed and ensures these app data tables support `user_id` isolation:
+
+- `family_members.user_id`
+- `documents.user_id`
+- `reports.user_id`
+
+The current MVP does not use Supabase Auth. The browser creates a stable `user_id` from the normalized email, then every Supabase query and insert includes that `user_id`. Different email addresses therefore read and write separate rows.
+
+To verify isolation:
+
+1. Log in with `person-a@example.com`, add a family member or upload a report.
+2. Open the site in another browser/session and log in with `person-b@example.com`.
+3. Confirm the second email does not see the first email's family members or reports.
+4. In Supabase Table Editor, compare `family_members`, `documents`, and `reports`; rows from the two emails should have different `user_id` values.
+
 ## Server Deployment
 
 On a server:

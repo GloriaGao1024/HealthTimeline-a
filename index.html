@@ -6,7 +6,21 @@
 <title>Health Timeline · 家庭健康档案</title>
 <link rel="stylesheet" href="css/style.css" />
 </head>
-<body data-active-screen="dashboard">
+<body class="auth-locked" data-active-screen="dashboard">
+<section class="login-screen" id="loginScreen">
+  <form class="login-card" id="loginForm">
+    <div class="login-brand">
+      <div class="brand-mark"><img src="assets/brand-logo.svg" alt="Health Timeline logo"></div>
+      <h1>HealthTimeline</h1>
+    </div>
+    <label>邮箱
+      <input id="loginEmail" type="email" autocomplete="email" placeholder="you@example.com" required />
+    </label>
+    <button class="btn primary" id="loginContinue" type="submit">Continue</button>
+    <p id="loginHint">首次登录将自动创建你的健康档案。</p>
+    <p class="login-error" id="loginError"></p>
+  </form>
+</section>
 <div class="mobile-topbar">
   <div class="mobile-brand">
     <div class="brand-mark"><img src="assets/brand-logo.svg" alt="Health Timeline logo"></div>
@@ -22,11 +36,11 @@
       <div>Health Timeline<small>家庭体检健康时间轴</small></div>
     </div>
     <div class="nav">
-      <button class="active" data-screen="dashboard">首页</button>
-      <button data-screen="upload">上传</button>
-      <button data-screen="archive">健康档案</button>
-      <button data-screen="trends">指标趋势</button>
-      <button data-screen="assistant">AI 问答</button>
+      <button class="active" data-screen="dashboard"><span class="nav-icon" aria-hidden="true">⌂</span>首页</button>
+      <button data-screen="upload"><span class="nav-icon" aria-hidden="true">⇧</span>上传</button>
+      <button data-screen="archive"><span class="nav-icon" aria-hidden="true">□</span>健康档案</button>
+      <button data-screen="trends"><span class="nav-icon" aria-hidden="true">⌁</span>指标趋势</button>
+      <button data-screen="assistant"><span class="nav-icon" aria-hidden="true">○</span>AI 问答</button>
     </div>
     <div class="member-panel">
       <div class="member-head">
@@ -39,7 +53,7 @@
         <button class="btn primary" id="confirmMemberAdd" type="button">保存</button>
       </div>
     </div>
-    <div class="privacy-note">数据会按当前数据库配置保存。AI 回答仅基于已保存的结构化指标，不替代医生诊断。</div>
+    <div class="privacy-note"><span aria-hidden="true">◇</span><p>数据会按当前数据库配置保存。AI 回答仅基于已保存的结构化指标，不替代医生诊断。</p></div>
   </aside>
 
   <main>
@@ -52,26 +66,45 @@
       <div class="hero-art" aria-hidden="true"></div>
     </div>
 
-    <section class="grid stats home-only">
-      <div class="card"><div class="stat-label">报告数量</div><div class="stat-value" id="statReports">0</div><div class="stat-foot">已保存体检记录</div></div>
-      <div class="card"><div class="stat-label">指标数量</div><div class="stat-value" id="statIndicators">0</div><div class="stat-foot">结构化健康指标</div></div>
-      <div class="card"><div class="stat-label">异常指标</div><div class="stat-value" id="statAbnormal">0</div><div class="stat-foot">偏高或偏低</div></div>
-      <div class="card"><div class="stat-label">最近报告</div><div class="stat-value" id="statLatest">-</div><div class="stat-foot">按报告日期排序</div></div>
+    <section class="home-profiles home-only" aria-labelledby="profilesTitle">
+      <h2 class="section-title" id="profilesTitle">档案人</h2>
+      <div class="profile-card-grid" id="profileCards"></div>
     </section>
 
     <section class="screen active" id="dashboard">
-      <div class="grid summary-grid">
-        <div class="card">
-          <h2 class="section-title">快速上传</h2>
-          <p class="lead">上传报告单、化验单、病历、处方或影像资料，先自动归类保存，再对体检/检验类做指标分析。</p>
-          <div class="btns" style="margin-top:14px">
-            <button class="btn primary" data-jump-screen="upload">上传健康资料</button>
+      <div class="home-dashboard-grid">
+        <section class="card home-ai-card" aria-labelledby="homeAiTitle">
+          <h2 class="section-title" id="homeAiTitle"><span class="section-icon" aria-hidden="true">☷</span>AI 健康助手</h2>
+          <div class="home-chat-preview">
+            <div class="bubble-row ai-row">
+              <span class="chat-avatar bot-avatar" aria-hidden="true">☷</span>
+              <div class="chat-bubble ai-bubble">您好，我是您的健康助手。您可以问我关于体检指标、健康趋势的任何问题。</div>
+            </div>
+            <div class="bubble-row user-row">
+              <div class="chat-bubble user-bubble">我的血糖指标偏高，需要注意什么？</div>
+              <span class="chat-avatar user-avatar" aria-hidden="true">●</span>
+            </div>
+            <div class="bubble-row ai-row">
+              <span class="chat-avatar bot-avatar" aria-hidden="true">☷</span>
+              <div class="chat-bubble ai-bubble">您的空腹血糖在最近一次体检中偏高，建议注意饮食控制，减少高糖食物摄入，增加运动量，并定期复查血糖指标。</div>
+            </div>
           </div>
-        </div>
-        <div class="card">
-          <h2 class="section-title">当前概览</h2>
-          <p class="lead">上方卡片展示已保存报告、结构化指标、异常指标和最近报告日期。进入上传页可继续添加新的体检资料。</p>
-        </div>
+          <div class="home-question-pills">
+            <button type="button" data-home-question="血脂指标怎么改善？">血脂指标怎么改善？</button>
+            <button type="button" data-home-question="肝功能异常会影响什么？">肝功能异常会影响什么？</button>
+            <button type="button" data-home-question="如何降低尿酸？">如何降低尿酸？</button>
+          </div>
+          <div class="home-chat-input">
+            <input aria-label="输入您的问题" placeholder="输入您的问题..." />
+            <button class="send-round-btn" type="button" data-jump-screen="assistant" aria-label="发送">↗</button>
+          </div>
+        </section>
+
+        <section class="card home-reports-card" aria-labelledby="homeReportsTitle">
+          <h2 class="section-title" id="homeReportsTitle"><span class="section-icon" aria-hidden="true">◷</span>最近上传报告</h2>
+          <div class="recent-report-list" id="recentReportsPreview"></div>
+          <button class="view-all-reports" type="button" data-jump-screen="archive">查看全部报告 <span aria-hidden="true">›</span></button>
+        </section>
       </div>
     </section>
 
