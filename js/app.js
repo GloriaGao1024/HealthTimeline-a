@@ -2,6 +2,8 @@ console.log("app.js loaded");
 
 const STORAGE_KEY = "health_timeline_mvp_v1";
 const AUTH_STORAGE_KEY = "health_timeline_current_user_v1";
+const DEMO_MODE = document.body.dataset.demoMode === "fixed-user";
+const DEMO_USER_EMAIL = "healthtimeline-demo@demo.invalid";
 const ALIASES = {
   "总胆固醇": "TC", "TC": "TC", "胆固醇": "TC",
   "低密度脂蛋白": "LDL-C", "低密度脂蛋白胆固醇": "LDL-C", "LDL-C": "LDL-C", "LDL": "LDL-C",
@@ -75,7 +77,7 @@ mmol/L
 1.20-4.00`;
 const DOCUMENT_CATEGORIES = ["体检报告", "检验化验", "影像检查", "门诊病历", "处方", "其他资料"];
 
-let currentUser = loadCurrentUser();
+let currentUser = DEMO_MODE ? null : loadCurrentUser();
 let state = loadState();
 let draft = [];
 let sourceFile = null;
@@ -103,6 +105,23 @@ function loadCurrentUser() {
 function persistCurrentUser(user) {
   currentUser = user;
   localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(user));
+}
+
+async function startDemoApp() {
+  try {
+    const user = await loginWithEmail(DEMO_USER_EMAIL);
+    persistCurrentUser(user);
+    startAuthenticatedApp();
+  } catch (error) {
+    console.error(error);
+    const user = {
+      id: await emailToUserId(DEMO_USER_EMAIL),
+      email: DEMO_USER_EMAIL
+    };
+    persistCurrentUser(user);
+    startAuthenticatedApp();
+    showToast("演示数据服务连接失败，部分功能暂不可用");
+  }
 }
 
 function normalizeEmail(email) {
@@ -1536,7 +1555,9 @@ function renderAll() {
 }
 
 document.getElementById("loginForm").addEventListener("submit", handleLogin);
-if (currentUser) {
+if (DEMO_MODE) {
+  startDemoApp();
+} else if (currentUser) {
   startAuthenticatedApp();
 } else {
   document.body.classList.add("auth-locked");

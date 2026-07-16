@@ -6,7 +6,7 @@
 <title>Health Timeline · 家庭健康档案</title>
 <link rel="stylesheet" href="css/style.css" />
 </head>
-<body class="auth-locked" data-active-screen="dashboard">
+<body class="auth-ready" data-active-screen="dashboard" data-demo-mode="fixed-user">
 <section class="login-screen" id="loginScreen">
   <form class="login-card" id="loginForm">
     <div class="login-brand">
@@ -119,6 +119,7 @@
           <div class="drop" id="dropZone">
             <strong>拖入报告单、病历或检查单</strong>
             <p>支持 jpg / png / pdf。识别文字后会先判断资料类型，体检和化验类再进入指标分析。</p>
+            <p>当前为功能演示环境，请勿上传真实或包含个人敏感信息的医疗资料。</p>
             <div class="btns" style="justify-content:center">
               <button class="btn primary" id="pickFile">选择文件</button>
               <button class="btn" id="ocrBtn" disabled>识别图片</button>
